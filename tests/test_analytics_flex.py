@@ -1,4 +1,5 @@
 from datetime import date
+from shutil import copyfile
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -56,6 +57,36 @@ def test_flex_analytics_sync_replays_corrections_and_replaces_csv_rows(tmp_path,
     assert sum(row["amount_usd"] for row in flows) == 650
     assert db.conn.execute("SELECT COUNT(*) FROM broker_sync_windows WHERE source='flex_analytics'").fetchone()[0] == 1
     db.conn.close()
+
+
+def test_flex_analytics_import_reopens_database_replaced_during_fetch(tmp_path):
+    path = tmp_path / "account.sqlite3"
+    db = Database(path)
+    db.set_setting("ib_account_id", "DU123")
+    db.save_account_history(1, "2026-01-06", 1700, source="live")
+    requests = []
+
+    def fetcher(*_args, **_kwargs):
+        requests.append(True)
+        replacement = tmp_path / "replacement.sqlite3"
+        copyfile(path, replacement)
+        replacement.replace(path)
+        return _report()
+
+    try:
+        result = run_analytics_flex_sync(
+            db, "DU123", "query", token="synthetic", fetcher=fetcher,
+            windows_override=[("2026-01-05", "2026-01-07")])
+        assert result == {"windows": 1, "valuations": 3}
+        assert len(requests) == 1
+        snapshots, _ = db.analytics_history(1)
+        assert [(row["day"], row["source"], row["flow_covered"]) for row in snapshots] == [
+            ("2026-01-05", "flex", 1),
+            ("2026-01-06", "flex", 1),
+            ("2026-01-07", "flex", 1),
+        ]
+    finally:
+        db.conn.close()
 
 
 def test_flex_coverage_supersedes_cash_statement_flows_in_either_import_order(tmp_path, monkeypatch):

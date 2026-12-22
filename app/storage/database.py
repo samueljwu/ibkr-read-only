@@ -65,6 +65,12 @@ class Database:
             raise
         return connection
 
+    def reopen_existing(self):
+        """Reconnect to the portfolio currently at this path without creating a file."""
+        previous = self.conn
+        self.conn = self._connect(key=self._key, create=False)
+        previous.close()
+
     @staticmethod
     def _configured_database(config_path):
         config = json.loads(config_path.read_text(encoding="utf-8"))

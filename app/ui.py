@@ -1653,6 +1653,22 @@ class MainWindow(QMainWindow):
             self.db.set_metadata("ibkr_analytics_sync_error", str(exc))
             self.log.error("Analytics history sync launch failed: %s: %s", type(exc).__name__, exc)
 
+    def _record_analytics_sync_exit(self):
+        process = self._analytics_process
+        if process is None:
+            return False
+        code = process.poll()
+        if code is None:
+            return False
+        self._analytics_process = None
+        self.log.info("Analytics history sync process exited with code %s", code)
+        if self.db.metadata("ibkr_analytics_sync_status") in ("starting", "running"):
+            message = f"Analytics sync process exited with code {code} without recording a result."
+            self.db.set_metadata("ibkr_analytics_sync_status", "failed")
+            self.db.set_metadata("ibkr_analytics_sync_error", message)
+            self.log.error("%s", message)
+        return True
+
     def _launch_cash_sync(self, *, manual=False, retry=False):
         if self._sync_paused or self._history_process is not None:
             return
@@ -3648,10 +3664,7 @@ class MainWindow(QMainWindow):
             self._last_flex_sync_stamp = stamp
         if database_changed or flex_completed:
             self._refresh_models()
-        analytics_updated = False
-        if self._analytics_process is not None and self._analytics_process.poll() is not None:
-            self._analytics_process = None
-            analytics_updated = True
+        analytics_updated = self._record_analytics_sync_exit()
         if self._cash_process is not None and self._cash_process.poll() is not None:
             self._cash_process = None
             self.cash_tab.refresh()

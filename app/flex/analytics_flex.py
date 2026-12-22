@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
+from os.path import samestat
 import time
 import xml.etree.ElementTree as ET
 
@@ -222,6 +223,7 @@ def run_analytics_flex_sync(db, account_id, query_id, *, portfolio_id=1, today=N
     today = today or flex_today()
     secret = resolve_flex_token(account_id, token)
     with single_writer_lock(db.path, "ibkr-analytics-sync.lock"):
+        opened_file = db.path.stat()
         windows = windows_override if windows_override is not None else planned_analytics_windows(db, account_id, today)
         if windows and not compare_existing:
             db.backup()
@@ -254,6 +256,14 @@ def run_analytics_flex_sync(db, account_id, query_id, *, portfolio_id=1, today=N
             if xml is None:
                 continue
             valuations, flows = parse_analytics_flex(xml, account_id, first, last)
+            current_file = db.path.stat()
+            if not samestat(opened_file, current_file):
+                # A file provider can replace the portfolio while Flex is generating its report.
+                db.reopen_existing()
+                db.validate_account_ownership(account_id)
+                opened_file = current_file
+                if not compare_existing or updated:
+                    db.backup()
             old_nav = db.conn.execute("""SELECT day,nav_usd,cash_usd,daily_pnl_usd,source,flow_covered
                 FROM account_history WHERE portfolio_id=? AND day BETWEEN ? AND ?""",
                 (portfolio_id, first, last)).fetchall()
