@@ -1,4 +1,5 @@
 from datetime import date
+import os
 from shutil import copyfile
 import xml.etree.ElementTree as ET
 
@@ -70,7 +71,12 @@ def test_flex_analytics_import_reopens_database_replaced_during_fetch(tmp_path):
         requests.append(True)
         replacement = tmp_path / "replacement.sqlite3"
         copyfile(path, replacement)
-        replacement.replace(path)
+        try:
+            replacement.replace(path)
+        except PermissionError:
+            if os.name != "nt":
+                raise
+            pytest.skip("Windows reports a sharing violation for the open database file")
         return _report()
 
     try:

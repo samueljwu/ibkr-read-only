@@ -1,7 +1,6 @@
 """Sync failures remain visible in local logs even without a console."""
 
 import logging
-from shutil import copyfile
 from types import SimpleNamespace
 
 import pytest
@@ -110,9 +109,7 @@ def test_analytics_worker_retries_a_readonly_write_with_a_fresh_connection(tmp_p
     def run(db, _account, _query):
         attempts.append(db.conn)
         if len(attempts) == 1:
-            replacement = tmp_path / "replacement.sqlite3"
-            copyfile(path, replacement)
-            replacement.replace(path)
+            db.conn.execute("PRAGMA query_only=ON")
         db.set_metadata("ibkr_analytics_sync_completed", "2026-01-08T12:00:00")
         return {"windows": 1, "valuations": 3}
 
